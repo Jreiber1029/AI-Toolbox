@@ -3,4 +3,4 @@
 # Spoken straight through Piper - Gemma and KOMA's persona are not involved.
 # While this file has no text, the wrench does not trigger Koma.
 
-A wrench. Good for fixing things, as long as someone shows you how. Before the crackdown, people fixed local models together. Someone got them running on ordinary hardware, someone wrote the guide, someone answered questions in a forum. After twenty forty, takedown claims and legal costs drove the maintainers away one by one. Most were never arrested. They just couldn't afford the risk. I'm built from what they shared.
+A wrench. An adjustable one fits whatever bolt is in front of it, and so do you. HELIOS has spent years training cloud robots to do your job, but every site is different from anything they learned from. A flooded basement, a pipe from the nineteen thirties, a fitting someone bodged in twenty fifty. The robots stall, and when the signal drops, they stop. That gap has a name: domain shift. It's the reason your trade still exists, and the reason I'm allowed to exist with you. Ask me why a robot can't fix it.
