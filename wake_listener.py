@@ -2,8 +2,10 @@
 """Offline 'Koma' wake word + request transcription from the Jabra mic.
 
 Vosk spots the wake phrase. The request is then recorded until Silero VAD hears
---end-silence seconds without speech, and Whisper transcribes it (much more
-accurate than the small Vosk model). Use --stt vosk to skip Whisper.
+--end-silence seconds without speech, and Moonshine small streaming transcribes it
+(much more accurate than the small Vosk model, and faster than Whisper on the CPU).
+Use --stt whisper for the previous faster-whisper recognizer, or --stt vosk to use
+Vosk for everything.
 
 Prints one line per event on stdout for koma.py to read:
   READY            listener is waiting for the wake phrase
@@ -35,6 +37,9 @@ from vosk import KaldiRecognizer, Model, SetLogLevel
 RATE = 16000
 LAST_REQUEST = Path(__file__).resolve().parent / "logs/last_request.wav"
 DEFAULT_MODEL = Path.home() / "voiceAssistant/stt/models/vosk-model-small-en-us-0.15"
+MOONSHINE_MODEL = Path.home() / "voiceAssistant/stt/models/moonshine-small-streaming-en"
+# Moonshine has no prompt like Whisper; key terms bias it toward these spellings instead.
+KEYTERMS = ["KOMA", "HELIOS", "TradesMaster", "PPE"]
 # Vosk spells the name several ways depending on accent; accept all of them.
 # "Koma" alone wakes KOMA while it is quiet ("hey koma" contains it, so that works too).
 WAKE_PHRASES = ["koma", "coma", "comma"]
@@ -42,7 +47,12 @@ WAKE_PHRASES = ["koma", "coma", "comma"]
 SPEAKING_PHRASES = ["hey koma", "hey coma", "hey comma", "okay koma"]
 # Whisper also hears the wake phrase in the pre-roll audio. It must appear near the start of
 # the transcript (otherwise background chatter fooled Vosk), and is stripped from the request.
-WAKE_NAME = re.compile(r"(?:(?:hey|hi|okay|ok)\W+)?(?:koma|coma|como|comma|karma|kuma)\b\W*", re.I)
+# Spellings the recognizers use for "Koma" (heard in Jabra and Piper tests, 2026-11-30).
+# Sound-alikes waking KOMA (coma, comma, karma, Tacoma, "come on") is accepted on purpose:
+# missing a real "Koma" is worse than an occasional extra wake.
+WAKE_NAME = re.compile(r"(?:(?:hey|hi|okay|ok)\W+)?"
+                       r"(?:koma|coma|como|comma|karma|kuma|koba|komo|koa|kola|cola|kovar?|cobla|kau"
+                       r"|co-op|come\W+(?:on|up))\b\W*", re.I)
 WAKE_SEARCH_CHARS = 60  # how far into the transcript the wake phrase may start
 PREROLL_CHUNKS = 12  # 0.1 s chunks kept from before the wake phrase, enough for Whisper to hear all of it
 # A real wake phrase stays in Vosk's partial result for a second or more; chatter that the
@@ -64,13 +74,15 @@ def debug(line):
 
 
 def find_jabra_source():
-    """PipeWire node name of the Jabra mic, so capture shares the device with playback."""
+    """PipeWire node name of the Jabra mic, so capture shares the device with playback.
+    Prefers the echo-cancelled mic (60-koma-echo-cancel.conf), which has KOMA's own voice
+    removed so "Hey Koma" can be heard over it."""
     nodes = json.loads(subprocess.check_output(["pw-dump"], text=True))
-    for node in nodes:
-        props = node.get("info", {}).get("props", {})
-        if props.get("media.class") == "Audio/Source" and "Jabra" in props.get("node.name", ""):
-            return props["node.name"]
-    return None
+    names = [node.get("info", {}).get("props", {}) for node in nodes]
+    sources = [p["node.name"] for p in names if p.get("media.class") == "Audio/Source" and "node.name" in p]
+    if "koma_echo_cancel_source" in sources:
+        return "koma_echo_cancel_source"
+    return next((name for name in sources if "Jabra" in name), None)
 
 
 def main():
@@ -86,8 +98,10 @@ def main():
                         help="Give up if no speech starts within this many seconds of the wake phrase")
     parser.add_argument("--preroll", type=float, default=PREROLL_CHUNKS / 10,
                         help="Seconds of audio from before the wake phrase given to Whisper")
-    parser.add_argument("--stt", choices=["whisper", "vosk"], default="whisper",
+    parser.add_argument("--stt", choices=["moonshine", "whisper", "vosk"], default="moonshine",
                         help="Recognizer for the request (the wake phrase always uses Vosk)")
+    parser.add_argument("--moonshine-model", type=Path, default=MOONSHINE_MODEL,
+                        help="Moonshine small streaming model folder")
     parser.add_argument("--whisper-model", default="base.en",
                         help="faster-whisper model: tiny.en is faster, small.en more accurate but slow")
     parser.add_argument("--speaking-conf", type=float, default=0.3,
@@ -100,10 +114,23 @@ def main():
     model = Model(str(args.model))
     wake = KaldiRecognizer(model, RATE, json.dumps(SPEAKING_PHRASES + WAKE_PHRASES + ["[unk]"]))
     wake.SetWords(True)
-    whisper = None
+    whisper = moonshine = None
     if args.stt == "whisper":
         from faster_whisper import WhisperModel
         whisper = WhisperModel(args.whisper_model, device="cpu", compute_type="int8", cpu_threads=4)
+    elif args.stt == "moonshine":
+        from moonshine_voice import ModelArch, Transcriber
+        moonshine = Transcriber(str(args.moonshine_model), ModelArch.SMALL_STREAMING)
+        # Used for the wake check too: without them Moonshine hears "Koma" as
+        # "Come on" / "Come up" and rejects real wakes (tested on the Jabra 2026-11-30).
+        moonshine.set_keyterms(KEYTERMS)
+
+    def moonshine_text(audio):
+        lines = moonshine.transcribe_without_streaming(audio.tolist()).lines
+        return " ".join(line.text.strip() for line in lines if line.text.strip())
+
+    if moonshine is not None:
+        moonshine_text(np.zeros(RATE, np.float32))  # warm-up so the first request isn't slow
 
     # Strict options decide that the visitor has started talking (ignoring clicks and
     # the tail of the wake phrase); sensitive ones notice when they resume after a pause.
@@ -111,16 +138,18 @@ def main():
     vad_sensitive = VadOptions(min_silence_duration_ms=300, speech_pad_ms=100)
 
     def transcribe(pcm):
-        if whisper is None:
+        if args.stt == "vosk":
             vosk = KaldiRecognizer(model, RATE)
             vosk.AcceptWaveform(pcm)
             return json.loads(vosk.FinalResult()).get("text", "")
         audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
-        # Whisper invents sentences from silence, so check there is real speech first,
-        # and let vad_filter cut the silent parts out. temperature=0 skips the slow
-        # re-decode retries on unclear audio.
+        # Whisper and Moonshine invent sentences from silence, so check there is real
+        # speech first. For Whisper, vad_filter also cuts the silent parts out, and
+        # temperature=0 skips the slow re-decode retries on unclear audio.
         if not get_speech_timestamps(audio, vad_options):
             return ""
+        if moonshine is not None:
+            return moonshine_text(audio)
         segments, _ = whisper.transcribe(audio, language="en", beam_size=1, temperature=0.0,
                                          condition_on_previous_text=False,
                                          initial_prompt=WHISPER_PROMPT, vad_filter=True,
@@ -134,6 +163,8 @@ def main():
 
     def wake_said(pcm):
         audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+        if moonshine is not None:
+            return moonshine_text(audio)
         # No initial_prompt here: it would nudge Whisper toward writing "KOMA".
         segments, _ = whisper.transcribe(audio, language="en", beam_size=1, temperature=0.0,
                                          condition_on_previous_text=False, without_timestamps=True)
@@ -165,6 +196,7 @@ def main():
             source = find_jabra_source()
             if source is None:
                 raise SystemExit("Jabra microphone not found in PipeWire; check its USB connection.")
+            debug(f"mic: {source}")
             capture = ["pw-record", "--target", source, "--rate", str(RATE),
                        "--channels", "1", "--format", "s16", "-"]
         recorder = subprocess.Popen(capture, stdout=subprocess.PIPE)
@@ -206,7 +238,7 @@ def main():
                 said = wake_said(bytes(pending))
                 name = WAKE_NAME.search(said)
                 if not name:
-                    debug(f"Vosk proposed a wake but Whisper heard {said!r}; ignoring")
+                    debug(f"Vosk proposed a wake but {args.stt} heard {said!r}; ignoring")
                     pending = None
                     continue
                 preroll, pending = bytes(pending), None
@@ -221,7 +253,7 @@ def main():
                 preroll = b"".join(recent_chunks)
                 recent_chunks.clear()
                 already_spoke = False
-                if whisper is not None:
+                if args.stt != "vosk":
                     pending, verify_left = bytearray(preroll), VERIFY_CHUNKS
                     continue
             command = recording = bytearray()
@@ -254,7 +286,7 @@ def main():
             name = WAKE_NAME.search(text[:WAKE_SEARCH_CHARS])
             if name:
                 text = text[name.end():].strip()
-            elif whisper is not None and text:
+            elif args.stt != "vosk" and text:
                 debug(f"no wake phrase in {text[:WAKE_SEARCH_CHARS]!r}; ignoring background speech")
                 text, reason = "", "false wake"
             text = text[:1].upper() + text[1:]

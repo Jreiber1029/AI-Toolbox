@@ -13,6 +13,7 @@ nothing, and the detector pauses while KOMA is speaking or answering. --no-detec
 """
 import argparse
 import importlib.util
+import json
 import re
 import queue
 import subprocess
@@ -40,6 +41,19 @@ QR_CHECK_SECONDS = 0.2  # how often the camera thread looks for the ID card befo
 DETECT_GAP = 0.5  # seconds a tool may drop out of detection without restarting its count
 # Looser than the pack's own check, so a misheard "...do you see?" still skips lore.
 ROTATIONS = {0: None, 90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+# "Koma, restart program": KOMA exits with RESTART_EXIT_CODE; run_koma_int8.sh then stops the
+# Gemma server, and koma.service (Restart=on-failure) starts everything again.
+RESTART_COMMAND = re.compile(r"^\W*restart(?:ing)?\W+(?:the\W+|your\W+)?program(?:me)?\b", re.I)
+RESTART_EXIT_CODE = 75
+# "Koma, power off": clean shutdown of the Jetson. Needs the one-time sudo rule
+# /etc/sudoers.d/koma-poweroff allowing exactly `/usr/bin/systemctl poweroff` without a password.
+POWER_COMMAND = re.compile(r"^\W*power(?:ing)?\W*(?:off|down)\b", re.I)
+# "Koma, raise/lower volume by 1": the Jabra's volume on a 0-10 scale (1 step = 10%).
+VOLUME_COMMAND = re.compile(
+    r"^\W*(?P<dir>raise|increase|turn up|up|lower|decrease|turn down|down)\W+(?:the\W+)?volume\b"
+    r"(?:\W+by\W+(?P<amount>\w+))?", re.I)
+NUMBER_WORDS = {"one": 1, "won": 1, "two": 2, "to": 2, "too": 2, "three": 3, "four": 4, "for": 4,
+                "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 LOOK_REQUEST = re.compile(r"\b(?:you see|can see|you looking at|in front of you|describe (?:what|the|this))\b", re.I)
 # A closing question that is a stock offer of help rather than part of the answer; ask() never speaks it.
 STOCK_ENDING = re.compile(
@@ -96,6 +110,39 @@ def near(box, anchor, margins):
     side, up, down = margins
     w, h = x2 - x1, y2 - y1
     return box[0] < x2 + w * side and box[2] > x1 - w * side and box[1] < y2 + h * down and box[3] > y1 - h * up
+
+
+def play_sound(path):
+    """Play a short WAV on the Jabra (same PipeWire speaker as KOMA's voice) without waiting for it."""
+    if not path or not Path(path).exists():
+        return
+    try:
+        nodes = json.loads(subprocess.check_output(["pw-dump"], text=True))
+        sinks = [n.get("info", {}).get("props", {}).get("node.name", "") for n in nodes
+                 if n.get("info", {}).get("props", {}).get("media.class") == "Audio/Sink"]
+        target = next((s for s in sinks if "Jabra" in s), None)
+        subprocess.Popen(["pw-play"] + (["--target", target] if target else []) + [str(path)])
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        log(f"Could not play {path}: {error}")
+
+
+def jabra_sink_id():
+    """PipeWire object id of the Jabra speaker, for wpctl (None if it isn't connected)."""
+    for node in json.loads(subprocess.check_output(["pw-dump"], text=True)):
+        props = node.get("info", {}).get("props", {})
+        if props.get("media.class") == "Audio/Sink" and "Jabra" in props.get("node.name", ""):
+            return str(node["id"])
+    return None
+
+
+def change_volume(steps):
+    """Move the Jabra volume by steps of 10% (0-10 scale); return the new level 0-10."""
+    sink = jabra_sink_id() or "@DEFAULT_AUDIO_SINK@"
+    # wpctl prints "Volume: 0.74"; -l 1.0 stops it going above 100%, which distorts.
+    current = float(subprocess.check_output(["wpctl", "get-volume", sink], text=True).split()[1])
+    level = max(0, min(10, round(current * 10) + steps))
+    subprocess.run(["wpctl", "set-volume", "-l", "1.0", sink, f"{level / 10:.2f}"], check=True)
+    return level
 
 
 def load_lines(path):
@@ -172,8 +219,12 @@ def main():
                    help="Seconds a tool must stay next to a person before KOMA comments (default 1)")
     p.add_argument("--tool-prompts", type=Path, default=TOOL_PROMPTS,
                    help="Folder of <tool>.txt lines KOMA speaks word for word; a tool triggers only if its file has text")
+    p.add_argument("--no-image-db", action="store_true",
+                   help="Don't look for KOMA's own devices (image_db/, e.g. Q4) in the camera frame")
     p.add_argument("--qr-code", help="Load everything, then wait until the camera reads this QR code "
                                      "before speaking --welcome and listening (qr_start.py sets it)")
+    p.add_argument("--ready-sound", default=str(ROOT / "sounds/ready.wav"),
+                   help='Played on the Jabra when everything is loaded and the ID card can be shown ("" = silent)')
     p.add_argument("--welcome", type=Path, default=WELCOME,
                    help="What KOMA says word for word when the --qr-code card is accepted ('#' lines are notes)")
     args = p.parse_args()
@@ -240,6 +291,21 @@ def main():
             log(f"Tool prompt {tool}.txt has no matching class in {args.tool_model.name}.")
         if not classes & ANCHORS.keys():
             log(f"{args.tool_model.name} has no person or face class, so no tool will trigger KOMA.")
+    # Recognises KOMA's own devices (Q4, ...) from reference photos; built with image_db.py.
+    recognizer, object_lines = None, {}
+    if camera is not None and not (args.no_image_db or args.no_vision):
+        from image_db import DB, EMBEDDINGS, Recognizer
+        if EMBEDDINGS.exists():
+            recognizer = Recognizer()
+            # image_db/<Name>.txt: spoken word for word whenever that object is recognised.
+            for name in recognizer.objects:
+                path = DB / f"{name}.txt"
+                if path.exists() and (text := load_lines(path)):
+                    object_lines[name] = text
+            log(f"Image database: {', '.join(recognizer.objects)} (threshold {recognizer.threshold:.2f}); "
+                f"scripted lines: {', '.join(object_lines) or 'none'}")
+        else:
+            log("Image database: none yet (build one with capture_images.py).")
     latest = {"frame": None, "found": []}  # found: the detector's newest boxes, drawn on --stream
     frame_lock = threading.Lock()
 
@@ -292,8 +358,25 @@ def main():
             frame = None
         elif frame is None and brain.wants_image(event, question, labels):
             frame = snapshot()
+        prompt_question = question
+        if recognizer is not None and frame is not None and event in ("question", "safety"):
+            started = time.monotonic()
+            if hit := recognizer.recognize(frame):
+                name, similarity = hit
+                log(f"Image database: {name} in view (similarity {similarity:.2f}, "
+                    f"{time.monotonic() - started:.2f}s)")
+                if name in object_lines:  # the user's scripted explanation, every time, no VLM
+                    speaker.say(object_lines[name])
+                    log(f"KOMA [{name} recognised, scripted]: {object_lines[name]}")
+                    history.append({"role": "user", "content": question})
+                    history.append({"role": "assistant", "content": object_lines[name]})
+                    return
+                labels = (*labels, name)
+                # Naming it in the question also pulls that device's lore (q4_role, ...) into the prompt.
+                prompt_question = (f"{question} (KOMA's camera matched the device in view to {name}'s "
+                                   f"reference photos, so it is {name}.)")
         messages, lore_ids = brain.build_messages(
-            event, labels=labels, question=question, history=tuple(history),
+            event, labels=labels, question=prompt_question, history=tuple(history),
             image_b64=encode_frame(frame, args.image_width) if frame is not None else None)
         started = time.monotonic()
         reply = []
@@ -341,6 +424,38 @@ def main():
         log("KOMA [handover script]")
 
     def handle(text):
+        if RESTART_COMMAND.search(text):
+            log("Restart command heard - restarting the whole KOMA pipeline.")
+            speaker.say("Restarting. Give me a minute.")
+            time.sleep(0.5)  # let the voice start before waiting for it to finish
+            speaker.idle.wait(timeout=10)
+            raise SystemExit(RESTART_EXIT_CODE)  # not an Exception, so it leaves the request loop
+        if POWER_COMMAND.search(text):
+            log("Power-off command heard - shutting the Jetson down.")
+            speaker.say("Powering off. Goodbye.")
+            time.sleep(0.5)
+            speaker.idle.wait(timeout=10)
+            # -n: never ask for a password (nobody could type it); fails if the sudo rule is missing.
+            result = subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "poweroff"],
+                                    capture_output=True, text=True)
+            if result.returncode:
+                log(f"Power off failed: {result.stderr.strip()}")
+                speaker.say("I'm not allowed to power off yet. The permission rule is missing.")
+            return
+        if volume := VOLUME_COMMAND.search(text):
+            amount = (volume["amount"] or "1").lower()
+            steps = int(amount) if amount.isdigit() else NUMBER_WORDS.get(amount, 1)
+            if volume["dir"].lower() in ("lower", "decrease", "turn down", "down"):
+                steps = -steps
+            try:
+                level = change_volume(steps)
+            except (OSError, subprocess.CalledProcessError, ValueError, IndexError) as error:
+                log(f"Volume change failed: {error}")
+                speaker.say("Sorry, I couldn't change the volume.")
+                return
+            log(f"Volume {'up' if steps > 0 else 'down'} {abs(steps)} -> {level}/10")
+            speaker.say(f"Volume {level}.")  # spoken at the new level, so you hear the result
+            return
         event = classify(text)
         if event == "new_visitor":
             history.clear()
@@ -401,7 +516,9 @@ def main():
                 now = time.monotonic()
                 if now >= next_check:
                     next_check = now + QR_CHECK_SECONDS
-                    text = qr.detectAndDecode(raw)[0]
+                    # The acrylic ID card's engraved code shows light-on-dark, so it only
+                    # decodes inverted (green channel reads best through the orange).
+                    text = qr.detectAndDecode(raw)[0] or qr.detectAndDecode(255 - raw[:, :, 1])[0]
                     if text == args.qr_code:
                         log(f"ID card accepted ({args.qr_code}).")
                         accepted.set()
@@ -490,6 +607,7 @@ def main():
     try:
         if args.qr_code:
             log(f"Everything is loaded. Show the ID card to the camera to start ({args.qr_code}).")
+            play_sound(args.ready_sound)  # running headless, this chime is the only sign KOMA is ready
             accepted.wait()
             welcome()
         while (item := requests.get()) is not None:

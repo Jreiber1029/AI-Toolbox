@@ -1,10 +1,10 @@
 {
   "suite": "retrieval and corpus review v4",
-  "world_chunks": 90,
+  "world_chunks": 94,
   "prototype_chunks": 8,
   "definitions": 56,
-  "first_rank_passed": 126,
-  "first_rank_total": 126,
+  "first_rank_passed": 136,
+  "first_rank_total": 136,
   "results": [
     {
       "question": "Tell me about the future we live in",
@@ -54,8 +54,8 @@
       "actual": [
         "automation_repairs",
         "status_numbers",
-        "group_charter",
-        "history_2035"
+        "group_name",
+        "group_charter"
       ],
       "pass": true
     },
@@ -134,6 +134,7 @@
       "expected_first": "local_privacy",
       "actual": [
         "local_privacy",
+        "q4_privacy",
         "q4_records"
       ],
       "pass": true
@@ -152,7 +153,8 @@
       "question": "Will someone else hear what I say?",
       "expected_first": "local_privacy",
       "actual": [
-        "local_privacy"
+        "local_privacy",
+        "q4_privacy"
       ],
       "pass": true
     },
@@ -269,8 +271,8 @@
       "actual": [
         "group_charter",
         "group_origin",
-        "status_numbers",
-        "training_entry"
+        "group_name",
+        "status_numbers"
       ],
       "pass": true
     },
@@ -291,8 +293,8 @@
       "actual": [
         "group_open_model",
         "crackdown_community",
-        "history_2026",
-        "helios_case"
+        "helios_case",
+        "history_2026"
       ],
       "pass": true
     },
@@ -406,8 +408,8 @@
       "expected_first": "q4_role",
       "actual": [
         "q4_role",
-        "history_2035",
-        "q4_alerts"
+        "q4_name",
+        "q4_privacy"
       ],
       "pass": true
     },
@@ -416,8 +418,8 @@
       "expected_first": "q4_role",
       "actual": [
         "q4_role",
-        "history_2035",
-        "q4_alerts"
+        "q4_name",
+        "q4_privacy"
       ],
       "pass": true
     },
@@ -427,7 +429,8 @@
       "actual": [
         "history_2035",
         "q4_role",
-        "q4_alerts"
+        "q4_name",
+        "q4_privacy"
       ],
       "pass": true
     },
@@ -659,9 +662,9 @@
       "expected_first": "koma_lineage",
       "actual": [
         "koma_lineage",
-        "group_charter",
-        "group_origin",
-        "koma_sleep_mode"
+        "group_name",
+        "q4_name",
+        "group_charter"
       ],
       "pass": true
     },
@@ -797,6 +800,94 @@
       "pass": true
     },
     {
+      "question": "Is the TradesMasters Group international?",
+      "expected_first": "group_origin",
+      "actual": [
+        "group_origin",
+        "group_charter",
+        "group_name"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Why are they called TradesMasters?",
+      "expected_first": "group_name",
+      "actual": [
+        "group_name",
+        "q4_name"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Why is it called Q4?",
+      "expected_first": "q4_name",
+      "actual": [
+        "q4_name"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Where does the name Q4 come from?",
+      "expected_first": "q4_name",
+      "actual": [
+        "q4_name",
+        "group_name"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Can my employer see my Q4 data?",
+      "expected_first": "q4_privacy",
+      "actual": [
+        "q4_privacy",
+        "q4_records"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Is Q4 surveillance?",
+      "expected_first": "q4_privacy",
+      "actual": [
+        "q4_privacy"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Where does the name TradesMaster come from?",
+      "expected_first": "group_name",
+      "actual": [
+        "group_name",
+        "q4_name",
+        "group_charter",
+        "group_origin"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Are TradesMasters respected?",
+      "expected_first": "group_prestige",
+      "actual": [
+        "group_prestige"
+      ],
+      "pass": true
+    },
+    {
+      "question": "Is being a TradesMaster prestigious?",
+      "expected_first": "group_prestige",
+      "actual": [
+        "group_prestige"
+      ],
+      "pass": true
+    },
+    {
+      "question": "What does society think of TradesMasters?",
+      "expected_first": "group_prestige",
+      "actual": [
+        "group_prestige"
+      ],
+      "pass": true
+    },
+    {
       "question": "What was the LLaMA leak?",
       "expected_first": "history_2023_leak",
       "actual": [
@@ -818,8 +909,7 @@
       "expected_first": "history_data_rush",
       "actual": [
         "history_data_rush",
-        "training_curriculum",
-        "training_entry"
+        "training_curriculum"
       ],
       "pass": true
     },
@@ -879,6 +969,7 @@
       "actual": [
         "group_origin",
         "group_charter",
+        "group_name",
         "helios_replacement"
       ],
       "pass": true
@@ -1136,8 +1227,7 @@
       "actual": [
         "law_other_licences",
         "group_open_model",
-        "group_charter",
-        "law_scope"
+        "group_charter"
       ],
       "pass": true
     },

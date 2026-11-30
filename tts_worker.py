@@ -21,12 +21,14 @@ from piper import PiperVoice, SynthesisConfig
 
 
 def find_jabra_sink():
+    """Prefer the echo-cancel sink (~/.config/pipewire/pipewire.conf.d/60-koma-echo-cancel.conf):
+    playing through it lets the mic side subtract KOMA's voice. Otherwise the Jabra itself."""
     nodes = json.loads(subprocess.check_output(["pw-dump"], text=True))
-    for node in nodes:
-        props = node.get("info", {}).get("props", {})
-        if props.get("media.class") == "Audio/Sink" and "Jabra" in props.get("node.name", ""):
-            return props["node.name"]
-    return None
+    names = [node.get("info", {}).get("props", {}) for node in nodes]
+    sinks = [p["node.name"] for p in names if p.get("media.class") == "Audio/Sink" and "node.name" in p]
+    if "koma_echo_cancel_sink" in sinks:
+        return "koma_echo_cancel_sink"
+    return next((name for name in sinks if "Jabra" in name), None)
 
 
 def main():

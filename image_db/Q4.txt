@@ -1,0 +1,12 @@
+# Spoken word for word whenever a camera question finds Q4 in view (no Gemma).
+# Lines starting with # are notes. At voice speed 1.2 this text takes about 75 seconds;
+# shorten it here if visitors lose interest. Delete everything (or the file) to let Gemma answer instead.
+Q4 is a wearable safety device developed for TradesMasters to monitor occupational hazards without compromising their privacy or autonomy. While I serve as a general-purpose intelligent assistant, Q4 is dedicated to personal protection and requires significantly less computational power.
+
+Q4 continuously monitors airborne particulate matter and changes in air quality. When potentially hazardous conditions are detected, its integrated camera and machine learning model assess whether the TradesMaster is wearing appropriate personal protective equipment. If protection is not detected, Q4 alerts the wearer.
+
+All processing and exposure records remain local to the device, preventing employers and external organisations from accessing the TradesMaster's personal data.
+
+The name Q4 is inspired by 4-bit quantisation, a technique used to reduce the memory and computational requirements of AI models. It represents the device's design philosophy: specialised intelligence that requires fewer computational resources.
+
+Q4 was created to protect the TradesMaster without introducing another mechanism for workplace surveillance. Its responsibility is to the worker, not the employer.
