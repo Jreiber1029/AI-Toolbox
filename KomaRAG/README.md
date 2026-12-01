@@ -5,7 +5,3 @@ The KomaRAG folder contains the knowledge base developed for KOMA using Retrieva
 The information is divided into individual chunks, allowing relevant passages to be retrieved in response to a user’s question. The knowledge base also separates fictional worldbuilding from factual information about the physical prototype. Additional files contain system prompts, personality guidelines, glossary definitions, interaction examples and retrieval validation scripts.
 
 This approach allows KOMA to communicate the speculative narrative through natural conversation without requiring the language model to be retrained. The knowledge base and retrieval process operate locally, without reliance on cloud services.
-
-The complete knowledge base, supporting documentation and scripts are available at:
-
-https://github.com/Jreiber1029/AI-Toolbox/tree/main/KomaRAG
