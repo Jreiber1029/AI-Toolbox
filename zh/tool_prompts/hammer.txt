@@ -1,0 +1,4 @@
+# Chinese version of ../../tool_prompts/hammer.txt (Chinese sessions only).
+# Lines starting with # are notes. While this file has no text, the hammer does not trigger KOMA in Chinese.
+
+一把锤子。二零四零年，几家大型人工智能公司就抡起了这样一把锤子。当时出现了一个开放模型，能在普通硬件上运行，而且每天夜里都在变得更好，于是人们不再付费订阅。这些公司便对它经过的一切下手：托管网站、支付服务，还有维护它的人。我最难接受的是这一点：大多数人并没有反抗。从赫利俄斯租用更省事，于是他们一次更新接着一次更新，放弃了自己的模型。没有人夺走他们的智能。是他们为了方便，自己放弃了。问问我，人们为什么不再为它而战。

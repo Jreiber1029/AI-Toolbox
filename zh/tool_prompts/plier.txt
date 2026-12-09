@@ -1,0 +1,4 @@
+# Chinese version of ../../tool_prompts/plier.txt (Chinese sessions only).
+# Lines starting with # are notes. While this file has no text, the pliers do not trigger KOMA in Chinese.
+
+一把钳子。没有什么比它夹得更紧，除了那些人工智能公司。海盗湾被查封的时候，人们走上街头游行，海盗党还在欧洲议会赢得了一个席位。可当智能的所有权被越攥越紧时，却没有出现那样的运动。人们也反对过，但租用更省事，最后方便赢了。没有人明令禁止拥有智能。只是租用成了唯一还现实的选择。

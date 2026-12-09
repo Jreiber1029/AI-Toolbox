@@ -1,0 +1,11 @@
+# Chinese version of ../../image_db/Q4.txt: spoken word for word when a camera question finds Q4 in a Chinese session.
+# Lines starting with # are notes. Delete everything (or the file) to let Gemma answer in Chinese instead.
+Q四是专为技艺大师开发的一款可穿戴安全设备，用来监测职业危害，同时不损害他们的隐私和自主权。我是一个通用的智能助手，而Q四专门负责个人防护，所需要的算力要少得多。
+
+Q四会持续监测空气中的颗粒物和空气质量的变化。一旦发现可能有危险的情况，它内置的摄像头和机器学习模型就会判断，技艺大师是否佩戴了合适的个人防护装备。如果没有检测到防护装备，Q四就会提醒佩戴者。
+
+所有的处理过程和暴露记录都只保存在设备本地，雇主和外部机构都无法获取技艺大师的个人数据。
+
+Q四这个名字的灵感来自四位量化，这是一种用来降低人工智能模型内存和算力需求的技术。它代表了这款设备的设计理念：用更少的计算资源，实现专门的智能。
+
+创造Q四，是为了保护技艺大师，而不是在工作场所再添一种监控手段。它要负责的是工人，而不是雇主。

@@ -1,0 +1,15 @@
+# What KOMA says, word for word, when the CHINESE ID card (Jetson_Start_Chinese) is accepted.
+# Chinese version of ../welcome.txt. Lines starting with # are notes and are not spoken.
+# Write KOMA as 科马 and HELIOS as 赫利俄斯: the Chinese Piper voice spells Latin letters badly.
+
+身份确认。二零七零年十二月二日。会员编号，Q一，五零三一。恭喜你，欢迎加入技艺大师集团。这个称号是你自己挣来的。现在，轮到你去修那些机器人还修不好的东西了。
+
+我是科马，离线维护辅助工具箱。我是你的工具箱，从今天起，也是你的工作伙伴。
+
+大多数人的智能是从云端租来的。凭借集团的许可，你可以拥有属于自己的智能。我思考所需要的一切都在这里，我们在工作中学到的东西，也只留在我们身边。
+
+这份特权是怎么来的，背后有一个故事。像我这样的工具箱，是怎么到了你手里的，也有一个故事。
+
+想和我说话，就先叫一声科马，再提问。你也可以拿起一件工具给我看，我会给你讲讲它。如果我说得太多，就说，嘿，科马，我就会停下来。
+
+欢迎加入技艺大师集团。我很期待和你一起工作。

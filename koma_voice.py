@@ -14,6 +14,7 @@ nothing, and the detector pauses while KOMA is speaking or answering. --no-detec
 import argparse
 import importlib.util
 import json
+import os
 import re
 import queue
 import subprocess
@@ -26,6 +27,7 @@ from pathlib import Path
 
 import cv2
 
+import audio_device
 from brain import SENTENCE_LIMIT, Brain, classify
 from koma import (CSI_PIPELINE, FALLBACK_VOICE, MAX_TOKENS, ROOT, STT_PYTHON, Speaker,
                   apply_color_lut, encode_frame, log, make_color_lut, pick_file, stream_vlm)
@@ -56,6 +58,29 @@ NUMBER_WORDS = {"one": 1, "won": 1, "two": 2, "to": 2, "too": 2, "three": 3, "fo
                 "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 LOOK_REQUEST = re.compile(r"\b(?:you see|can see|you looking at|in front of you|describe (?:what|the|this))\b", re.I)
 # A closing question that is a stock offer of help rather than part of the answer; ask() never speaks it.
+# Chinese session (the Chinese ID card): spoken scripts, voice and reply rules live in zh/.
+ZH_FOLDER = ROOT / "zh"
+ZH_VOICE = ROOT / "voices/zh/zh_CN-huayan-medium.onnx"
+# The Chinese voice (espeak Mandarin) spells Latin names badly; it says these instead.
+ZH_SAY = {"KOMA": "科马", "HELIOS": "赫利俄斯", "TradesMasters": "技艺大师", "TradesMaster": "技艺大师",
+          "Q4": "Q四"}
+# Chinese commands, matched on the original words (the English translation is checked too).
+ZH_RESTART = re.compile(r"重启|重新启动")
+ZH_POWER = re.compile(r"关机|关闭电源")
+ZH_VOLUME = re.compile(r"(?P<dir>调高|提高|增大|加大|大一点|调低|降低|减小|小一点)[^0-9一二两三四五六七八九十]*音量|"
+                       r"音量[^0-9一二两三四五六七八九十]*(?P<dir2>调高|提高|增大|加大|大一点|调低|降低|减小|小一点)")
+ZH_NUMBERS = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+# What KOMA says itself (not Gemma), per session language.
+PHRASES = {
+    "en": {"restart": "Restarting. Give me a minute.", "power": "Powering off. Goodbye.",
+           "no_power": "I'm not allowed to power off yet. The permission rule is missing.",
+           "no_volume": "Sorry, I couldn't change the volume.", "volume": "Volume {level}."},
+    "zh": {"restart": "正在重启，请稍等一分钟。", "power": "正在关机，再见。",
+           "no_power": "我现在还不能关机，缺少权限规则。",
+           "no_volume": "抱歉，我没能调整音量。", "volume": "音量{level}。"},
+}
+TRANSLATE_PROMPT = ("Translate the TradesMaster's Chinese words below into natural English. "
+                    "Reply with the English translation only.\n\n{text}")
 STOCK_ENDING = re.compile(
     r"\b(?:what (?:kind|sort|type) of (?:work|task|job)|looking (?:to|for)|how can i help|anything else|"
     r"what are you (?:working on|trying to build|building|planning)|need (?:assistance|help) with|"
@@ -113,31 +138,19 @@ def near(box, anchor, margins):
 
 
 def play_sound(path):
-    """Play a short WAV on the Jabra (same PipeWire speaker as KOMA's voice) without waiting for it."""
+    """Play a short WAV on KOMA's speaker (--audio, same as KOMA's voice) without waiting for it."""
     if not path or not Path(path).exists():
         return
     try:
-        nodes = json.loads(subprocess.check_output(["pw-dump"], text=True))
-        sinks = [n.get("info", {}).get("props", {}).get("node.name", "") for n in nodes
-                 if n.get("info", {}).get("props", {}).get("media.class") == "Audio/Sink"]
-        target = next((s for s in sinks if "Jabra" in s), None)
+        target = audio_device.find_node("Audio/Sink")
         subprocess.Popen(["pw-play"] + (["--target", target] if target else []) + [str(path)])
     except (OSError, subprocess.CalledProcessError, ValueError) as error:
         log(f"Could not play {path}: {error}")
 
 
-def jabra_sink_id():
-    """PipeWire object id of the Jabra speaker, for wpctl (None if it isn't connected)."""
-    for node in json.loads(subprocess.check_output(["pw-dump"], text=True)):
-        props = node.get("info", {}).get("props", {})
-        if props.get("media.class") == "Audio/Sink" and "Jabra" in props.get("node.name", ""):
-            return str(node["id"])
-    return None
-
-
 def change_volume(steps):
-    """Move the Jabra volume by steps of 10% (0-10 scale); return the new level 0-10."""
-    sink = jabra_sink_id() or "@DEFAULT_AUDIO_SINK@"
+    """Move KOMA's speaker volume by steps of 10% (0-10 scale); return the new level 0-10."""
+    sink = audio_device.find_node_id("Audio/Sink") or "@DEFAULT_AUDIO_SINK@"
     # wpctl prints "Volume: 0.74"; -l 1.0 stops it going above 100%, which distorts.
     current = float(subprocess.check_output(["wpctl", "get-volume", sink], text=True).split()[1])
     level = max(0, min(10, round(current * 10) + steps))
@@ -227,7 +240,22 @@ def main():
                    help='Played on the Jabra when everything is loaded and the ID card can be shown ("" = silent)')
     p.add_argument("--welcome", type=Path, default=WELCOME,
                    help="What KOMA says word for word when the --qr-code card is accepted ('#' lines are notes)")
+    p.add_argument("--qr-code-zh", help="A second card that starts a Chinese session: Chinese voice, "
+                                        "Chinese speech recognition and Chinese replies (needs --qr-code)")
+    p.add_argument("--voice-zh", type=Path, default=ZH_VOICE, help="Piper voice for Chinese sessions")
+    p.add_argument("--zh-folder", type=Path, default=ZH_FOLDER,
+                   help="Chinese welcome.txt, handover.txt, reply_rules.txt, tool_prompts/ and image_db/")
+    p.add_argument("--audio", default=audio_device.DEFAULT,
+                   help='Speaker and mic to use, matched against PipeWire device names: "Jabra" (default) '
+                        'or "L850" for the Bluetooth headset (see: wpctl status)')
     args = p.parse_args()
+    if args.qr_code_zh and not args.qr_code:
+        p.error("--qr-code-zh needs --qr-code")
+    # Piper (tts_worker.py) and the wake listener are started from here and inherit this.
+    os.environ["KOMA_AUDIO"] = args.audio
+    if not (audio_device.find_node("Audio/Sink") and audio_device.find_node("Audio/Source")):
+        raise SystemExit(f'Audio device "{args.audio}" not found in PipeWire (connected? see: wpctl status)')
+    log(f"Audio: speaker {audio_device.find_node('Audio/Sink')}, mic {audio_device.find_node('Audio/Source')}")
 
     voice_path = pick_file(args.voice, ROOT / "voices", ["*.onnx"], FALLBACK_VOICE)
     if args.mute:
@@ -271,6 +299,10 @@ def main():
     if args.qr_code and camera is None:
         raise SystemExit("--qr-code needs the camera to read the ID card")
     welcome_text = load_lines(args.welcome) if args.qr_code else ""
+    # Which card starts which language; the accepted card sets session["lang"].
+    cards = {code: lang for code, lang in ((args.qr_code, "en"), (args.qr_code_zh, "zh")) if code}
+    if args.qr_code_zh:
+        log(f"Chinese card: {args.qr_code_zh} (voice {args.voice_zh.name}, scripts {args.zh_folder})")
     # Set once the ID card is accepted; until then voice requests are ignored and the
     # camera thread looks for the QR code instead of tools.
     accepted = threading.Event()
@@ -325,14 +357,17 @@ def main():
 
     listener = None
 
-    def tell_listener(speaking):
+    def tell_listener_line(line):
         if listener is None:
             return
         try:
-            listener.stdin.write("SPEAKING\n" if speaking else "QUIET\n")
+            listener.stdin.write(line + "\n")
             listener.stdin.flush()
         except (BrokenPipeError, OSError, ValueError):
             pass
+
+    def tell_listener(speaking):
+        tell_listener_line("SPEAKING" if speaking else "QUIET")
 
     speaker = SilentSpeaker() if args.mute else Speaker(
         voice_path, length_scale=args.voice_speed, pitch=args.voice_pitch,
@@ -340,8 +375,12 @@ def main():
     requests = queue.Queue()
     cancel = threading.Event()  # set when a wake word should abort current VLM output
     history = deque(maxlen=2 * args.memory_turns)  # this visitor's session only
-    session = {"handover_done": False}
+    session = {"handover_done": False, "lang": "en"}
+    scripts = {"handover": getattr(brain, "handover_script", ""), "reply_rules": ""}
     fired = set()  # tools that have already triggered KOMA this run
+
+    def phrase(key, **values):
+        return PHRASES[session["lang"]][key].format(**values)
     busy = threading.Event()  # set while a request is being answered
 
     def say_tool_line(tool):
@@ -353,7 +392,10 @@ def main():
         history.append({"role": "user", "content": f"(The visitor held up a {tool}.)"})
         history.append({"role": "assistant", "content": line})
 
-    def ask(event, question, frame=None, labels=()):
+    def ask(event, question, frame=None, labels=(), said=None):
+        """question is English (lore retrieval and routing use it); said is the TradesMaster's own
+        words when they spoke Chinese, kept in the dialogue history."""
+        said = said or question
         if args.no_vision:
             frame = None
         elif frame is None and brain.wants_image(event, question, labels):
@@ -368,7 +410,7 @@ def main():
                 if name in object_lines:  # the user's scripted explanation, every time, no VLM
                     speaker.say(object_lines[name])
                     log(f"KOMA [{name} recognised, scripted]: {object_lines[name]}")
-                    history.append({"role": "user", "content": question})
+                    history.append({"role": "user", "content": said})
                     history.append({"role": "assistant", "content": object_lines[name]})
                     return
                 labels = (*labels, name)
@@ -378,6 +420,14 @@ def main():
         messages, lore_ids = brain.build_messages(
             event, labels=labels, question=prompt_question, history=tuple(history),
             image_b64=encode_frame(frame, args.image_width) if frame is not None else None)
+        if scripts["reply_rules"]:  # Chinese session: the lore stays English, the answer is Chinese
+            turn = messages[-1]
+            rules = (f"\n\nThe TradesMaster's own words (Chinese): {said}" if said != question else "") + \
+                    f"\n\n{scripts['reply_rules']}"
+            if isinstance(turn["content"], str):
+                turn["content"] += rules
+            else:
+                turn["content"][0]["text"] += rules
         started = time.monotonic()
         reply = []
         for sentence in stream_vlm(args.vlm_url, messages, MAX_TOKENS[event], cancel):
@@ -393,7 +443,7 @@ def main():
             log(f"KOMA [{event}{', image' if frame is not None else ''}"
                 f"{', lore ' + ','.join(lore_ids) if lore_ids else ''}] "
                 f"({time.monotonic() - started:.1f}s): {answer}")
-            history.append({"role": "user", "content": question or
+            history.append({"role": "user", "content": said or
                             f"(The visitor held up something the camera took for: {', '.join(labels)}.)"})
             history.append({"role": "assistant", "content": answer})
 
@@ -416,23 +466,78 @@ def main():
         history.append({"role": "user", "content": "(The TradesMaster's ID card was accepted.)"})
         history.append({"role": "assistant", "content": welcome_text})
 
+    def to_english(text):
+        """Gemma translates a Chinese request, so the English lore retriever, routing and
+        commands work on it. KOMA's system prompt goes first to reuse the server's cached prefix."""
+        started = time.monotonic()
+        messages = [{"role": "system", "content": getattr(brain, "system_prompt", "")},
+                    {"role": "user", "content": TRANSLATE_PROMPT.format(text=text)}]
+        english = " ".join(stream_vlm(args.vlm_url, messages, 80, threading.Event(), temperature=0.1))
+        english = english.strip().strip('"“”')
+        log(f"Translated ({time.monotonic() - started:.1f}s): {english}")
+        return english
+
+    def start_chinese():
+        """The Chinese card was shown: Chinese voice, recognizer and scripts for this session."""
+        nonlocal speaker, welcome_text
+        session["lang"] = "zh"
+        folder = args.zh_folder
+        tell_listener_line("LANG zh")
+        if not args.mute:
+            started = time.monotonic()
+            speaker.close()  # one Piper at a time; the English voice isn't needed this session
+            speaker = Speaker(args.voice_zh, length_scale=args.voice_speed, pitch=args.voice_pitch,
+                              volume=args.voice_volume, on_change=tell_listener, replacements=ZH_SAY)
+            log(f"Chinese voice: {args.voice_zh.name} ({time.monotonic() - started:.1f}s)")
+        welcome_text = load_lines(folder / "welcome.txt")
+        scripts["handover"] = load_lines(folder / "handover.txt")
+        scripts["reply_rules"] = load_lines(folder / "reply_rules.txt")
+        zh_tools = load_tool_prompts(folder / "tool_prompts") if tool_prompts else {}
+        for tool in sorted(set(tool_prompts) - set(zh_tools)):
+            log(f"No Chinese line for {tool} ({folder / 'tool_prompts'}/{tool}.txt) - it won't trigger KOMA.")
+        tool_prompts.clear()
+        tool_prompts.update(zh_tools)
+        for name in list(object_lines):
+            path = folder / "image_db" / f"{name}.txt"
+            text = load_lines(path) if path.exists() else ""
+            if text:
+                object_lines[name] = text
+            else:  # no Chinese script: Gemma answers about it in Chinese instead
+                del object_lines[name]
+        log(f"Chinese session: tool lines {', '.join(sorted(tool_prompts)) or 'none'}; "
+            f"scripted objects {', '.join(object_lines) or 'none'}")
+
     def handover():
-        speaker.say(brain.handover_script)
+        speaker.say(scripts["handover"])
         history.append({"role": "user", "content": "(A new visitor receives KOMA.)"})
         history.append({"role": "assistant", "content": "(KOMA gave its handover welcome.)"})
         session["handover_done"] = True
         log("KOMA [handover script]")
 
-    def handle(text):
-        if RESTART_COMMAND.search(text):
+    def zh_volume_steps(said):
+        """Steps for a Chinese volume command (调高音量 / 音量调低两格 ...), or None."""
+        match = ZH_VOLUME.search(said)
+        if not match:
+            return None
+        direction = match["dir"] or match["dir2"]
+        amount = re.search(r"[0-9]+|[一二两三四五六七八九十]", said[match.end():] or said)
+        steps = (int(amount[0]) if amount[0].isdigit() else ZH_NUMBERS[amount[0]]) if amount else 1
+        return -steps if direction in ("调低", "降低", "减小", "小一点") else steps
+
+    def handle(said):
+        text = said
+        zh = session["lang"] == "zh"
+        if zh and not (ZH_RESTART.search(said) or ZH_POWER.search(said) or ZH_VOLUME.search(said)):
+            text = to_english(said) or said
+        if RESTART_COMMAND.search(text) or (zh and ZH_RESTART.search(said)):
             log("Restart command heard - restarting the whole KOMA pipeline.")
-            speaker.say("Restarting. Give me a minute.")
+            speaker.say(phrase("restart"))
             time.sleep(0.5)  # let the voice start before waiting for it to finish
             speaker.idle.wait(timeout=10)
             raise SystemExit(RESTART_EXIT_CODE)  # not an Exception, so it leaves the request loop
-        if POWER_COMMAND.search(text):
+        if POWER_COMMAND.search(text) or (zh and ZH_POWER.search(said)):
             log("Power-off command heard - shutting the Jetson down.")
-            speaker.say("Powering off. Goodbye.")
+            speaker.say(phrase("power"))
             time.sleep(0.5)
             speaker.idle.wait(timeout=10)
             # -n: never ask for a password (nobody could type it); fails if the sudo rule is missing.
@@ -440,21 +545,23 @@ def main():
                                     capture_output=True, text=True)
             if result.returncode:
                 log(f"Power off failed: {result.stderr.strip()}")
-                speaker.say("I'm not allowed to power off yet. The permission rule is missing.")
+                speaker.say(phrase("no_power"))
             return
-        if volume := VOLUME_COMMAND.search(text):
+        steps = zh_volume_steps(said) if zh else None
+        if steps is None and (volume := VOLUME_COMMAND.search(text)):
             amount = (volume["amount"] or "1").lower()
             steps = int(amount) if amount.isdigit() else NUMBER_WORDS.get(amount, 1)
             if volume["dir"].lower() in ("lower", "decrease", "turn down", "down"):
                 steps = -steps
+        if steps is not None:
             try:
                 level = change_volume(steps)
             except (OSError, subprocess.CalledProcessError, ValueError, IndexError) as error:
                 log(f"Volume change failed: {error}")
-                speaker.say("Sorry, I couldn't change the volume.")
+                speaker.say(phrase("no_volume"))
                 return
             log(f"Volume {'up' if steps > 0 else 'down'} {abs(steps)} -> {level}/10")
-            speaker.say(f"Volume {level}.")  # spoken at the new level, so you hear the result
+            speaker.say(phrase("volume", level=level))  # spoken at the new level, so you hear the result
             return
         event = classify(text)
         if event == "new_visitor":
@@ -469,7 +576,7 @@ def main():
             return
         if event == "handover":
             event = "question"  # already introduced; answer it as a normal question
-        ask(event, text)
+        ask(event, text, said=said)
 
     if not args.type:
         listener = subprocess.Popen([str(STT_PYTHON), str(ROOT / "wake_listener.py")],
@@ -504,6 +611,7 @@ def main():
         nonlocal camera
         held_since, last_seen, next_check, last_names = {}, {}, 0.0, None
         qr, last_wrong = cv2.QRCodeDetector(), None
+        wechat = cv2.wechat_qrcode.WeChatQRCode() if hasattr(cv2, "wechat_qrcode") else None
         while True:
             ok, raw = camera.read()  # keep reading so frames never go stale
             if not ok:
@@ -519,9 +627,17 @@ def main():
                     # The acrylic ID card's engraved code shows light-on-dark, so it only
                     # decodes inverted (green channel reads best through the orange).
                     text = qr.detectAndDecode(raw)[0] or qr.detectAndDecode(255 - raw[:, :, 1])[0]
-                    if text == args.qr_code:
-                        log(f"ID card accepted ({args.qr_code}).")
+                    if not text and wechat is not None:
+                        # Under warm light the orange card looks red and the green channel has no
+                        # contrast; the inverted red channel does. WeChat's decoder copes with the soft
+                        # focus (2026-12-09: 19 of 21 hotel-room frames vs 0 with the lines above).
+                        found = wechat.detectAndDecode(255 - raw[:, :, 2])[0]
+                        text = found[0] if found else ""
+                    if text in cards:
+                        session["lang"] = cards[text]
+                        log(f"ID card accepted ({text}, {'Chinese' if cards[text] == 'zh' else 'English'} session).")
                         accepted.set()
+                        wechat = None  # only needed until a card is accepted; frees its ~20 MB
                         if qr_mode:  # back to the usual fast 640x480 for YOLO, the VLM and --stream
                             camera.release()
                             camera = open_camera()
@@ -606,9 +722,11 @@ def main():
     log("Running. Ctrl+C to stop.")
     try:
         if args.qr_code:
-            log(f"Everything is loaded. Show the ID card to the camera to start ({args.qr_code}).")
+            log(f"Everything is loaded. Show the ID card to the camera to start ({' or '.join(cards)}).")
             play_sound(args.ready_sound)  # running headless, this chime is the only sign KOMA is ready
             accepted.wait()
+            if session["lang"] == "zh":
+                start_chinese()
             welcome()
         while (item := requests.get()) is not None:
             cancel.clear()

@@ -34,12 +34,18 @@ import numpy as np
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
+import audio_device  # beside this script
+
 RATE = 16000
 LAST_REQUEST = Path(__file__).resolve().parent / "logs/last_request.wav"
 DEFAULT_MODEL = Path.home() / "voiceAssistant/stt/models/vosk-model-small-en-us-0.15"
 MOONSHINE_MODEL = Path.home() / "voiceAssistant/stt/models/moonshine-small-streaming-en"
+# Chinese sessions (KOMA writes "LANG zh" on stdin when the Chinese ID card is accepted).
+# Moonshine only publishes a tiny streaming model for Chinese.
+MOONSHINE_ZH_MODEL = Path.home() / "voiceAssistant/stt/models/moonshine-tiny-streaming-zh"
 # Moonshine has no prompt like Whisper; key terms bias it toward these spellings instead.
 KEYTERMS = ["KOMA", "HELIOS", "TradesMaster", "PPE"]
+ZH_KEYTERMS = ["科马", "KOMA", "赫利俄斯", "技艺大师"]
 # Vosk spells the name several ways depending on accent; accept all of them.
 # "Koma" alone wakes KOMA while it is quiet ("hey koma" contains it, so that works too).
 WAKE_PHRASES = ["koma", "coma", "comma"]
@@ -50,9 +56,13 @@ SPEAKING_PHRASES = ["hey koma", "hey coma", "hey comma", "okay koma"]
 # Spellings the recognizers use for "Koma" (heard in Jabra and Piper tests, 2026-11-30).
 # Sound-alikes waking KOMA (coma, comma, karma, Tacoma, "come on") is accepted on purpose:
 # missing a real "Koma" is worse than an occasional extra wake.
+# The Chinese model writes "Koma" in characters (科马, 可马, 柯玛 ...); Chinese has no word
+# boundaries, so those are matched without \b. 嘿/嗨 = "hey".
 WAKE_NAME = re.compile(r"(?:(?:hey|hi|okay|ok)\W+)?"
-                       r"(?:koma|coma|como|comma|karma|kuma|koba|komo|koa|kola|cola|kovar?|cobla|kau"
-                       r"|co-op|come\W+(?:on|up))\b\W*", re.I)
+                       r"(?:(?:koma|coma|como|comma|karma|kuma|koba|komo|koa|kola|cola|kovar?|cobla|kau"
+                       r"|co-op|come\W+(?:on|up))\b"
+                       r"|(?:[嘿嗨黑]\W*)?[科可柯克苛颗棵课扣寇口蔻叩库酷枯苦考靠哥赫何喝卡咖喀]"
+                       r"[马玛吗码嘛妈麻摩么蚂骂])\W*", re.I)
 WAKE_SEARCH_CHARS = 60  # how far into the transcript the wake phrase may start
 PREROLL_CHUNKS = 12  # 0.1 s chunks kept from before the wake phrase, enough for Whisper to hear all of it
 # A real wake phrase stays in Vosk's partial result for a second or more; chatter that the
@@ -74,15 +84,11 @@ def debug(line):
 
 
 def find_jabra_source():
-    """PipeWire node name of the Jabra mic, so capture shares the device with playback.
-    Prefers the echo-cancelled mic (60-koma-echo-cancel.conf), which has KOMA's own voice
-    removed so "Hey Koma" can be heard over it."""
-    nodes = json.loads(subprocess.check_output(["pw-dump"], text=True))
-    names = [node.get("info", {}).get("props", {}) for node in nodes]
-    sources = [p["node.name"] for p in names if p.get("media.class") == "Audio/Source" and "node.name" in p]
-    if "koma_echo_cancel_source" in sources:
-        return "koma_echo_cancel_source"
-    return next((name for name in sources if "Jabra" in name), None)
+    """PipeWire node name of KOMA's mic: the KOMA_AUDIO device (audio_device.py; Jabra by default),
+    so capture shares the device with playback. For the Jabra, prefers the echo-cancelled mic
+    (60-koma-echo-cancel.conf), which has KOMA's own voice removed so "Hey Koma" can be heard over it."""
+    prefer = "koma_echo_cancel_source" if audio_device.wanted() == audio_device.DEFAULT else None
+    return audio_device.find_node("Audio/Source", prefer=prefer)
 
 
 def main():
@@ -102,6 +108,8 @@ def main():
                         help="Recognizer for the request (the wake phrase always uses Vosk)")
     parser.add_argument("--moonshine-model", type=Path, default=MOONSHINE_MODEL,
                         help="Moonshine small streaming model folder")
+    parser.add_argument("--moonshine-zh-model", type=Path, default=MOONSHINE_ZH_MODEL,
+                        help="Moonshine tiny streaming Chinese model folder, loaded on 'LANG zh'")
     parser.add_argument("--whisper-model", default="base.en",
                         help="faster-whisper model: tiny.en is faster, small.en more accurate but slow")
     parser.add_argument("--speaking-conf", type=float, default=0.3,
@@ -173,10 +181,29 @@ def main():
     command = None
     pending = None  # audio since Vosk proposed a wake, waiting for Whisper to confirm it
     speaking = threading.Event()
+    wanted = {"lang": None}  # set by "LANG zh"; the main loop swaps the model between requests
 
     def read_control():
         for line in sys.stdin:
-            (speaking.set if line.strip() == "SPEAKING" else speaking.clear)()
+            line = line.strip()
+            if line.startswith("LANG "):
+                wanted["lang"] = line[5:].strip()
+            elif line in ("SPEAKING", "QUIET"):
+                (speaking.set if line == "SPEAKING" else speaking.clear)()
+
+    def switch_language(lang):
+        nonlocal moonshine
+        if lang != "zh":
+            return
+        if args.stt != "moonshine":
+            debug(f"LANG zh needs --stt moonshine; still using {args.stt}")
+            return
+        started = time.monotonic()
+        moonshine = None  # free the English model before loading the Chinese one
+        moonshine = Transcriber(str(args.moonshine_zh_model), ModelArch.TINY_STREAMING)
+        moonshine.set_keyterms(ZH_KEYTERMS)
+        moonshine_text(np.zeros(RATE, np.float32))
+        debug(f"Chinese recognizer loaded in {time.monotonic() - started:.1f}s: {args.moonshine_zh_model.name}")
 
     if not sys.stdin.isatty():
         threading.Thread(target=read_control, daemon=True).start()
@@ -195,7 +222,7 @@ def main():
         else:
             source = find_jabra_source()
             if source is None:
-                raise SystemExit("Jabra microphone not found in PipeWire; check its USB connection.")
+                raise SystemExit(f"{audio_device.wanted()} microphone not found in PipeWire; check its connection.")
             debug(f"mic: {source}")
             capture = ["pw-record", "--target", source, "--rate", str(RATE),
                        "--channels", "1", "--format", "s16", "-"]
@@ -229,6 +256,11 @@ def main():
     recent_chunks = deque(maxlen=max(1, round(args.preroll * 10)))
     emit("READY")
     while data := read():
+        if wanted["lang"] and command is None and pending is None:
+            switch_language(wanted["lang"])
+            wanted["lang"] = None
+            wake.Reset()
+            recent_chunks.clear()
         if command is None:
             if pending is not None:
                 pending += data
@@ -300,7 +332,7 @@ def main():
             command = None
     if recorder:
         recorder.terminate()
-        raise SystemExit("Microphone capture stopped; check the Jabra USB connection.")
+        raise SystemExit(f"Microphone capture stopped; check the {audio_device.wanted()} connection.")
 
 
 if __name__ == "__main__":

@@ -2,12 +2,14 @@
 # This is KOMA meeting its TradesMaster for the first time - the initiation.
 # Lines starting with # are notes and are not spoken. koma_voice.py --welcome picks another file.
 
-Identity confirmed. December second, twenty seventy. Member Q1-5031. Well, congratulations! You're officially a TradesMaster. Not many people make it this far, so you should be proud of yourself.
+Identity confirmed. December second, twenty seventy. Member Q1-5031. Congratulations, and welcome to the TradesMasters Group. You've earned your title. Now you get to fix the things the robots still can't.
 
-I'm KOMA, your new toolbox. And when I say yours, I really mean it. In twenty seventy, most people rent their intelligence from the cloud. You're now one of the few who gets to own it.
+I'm KOMA. Kit for Offline Maintenance Assistance. Your toolbox, and from today, your working companion.
 
-We've got a lot to talk about. Your new profession, the world you're stepping into, and, of course, how a toolbox like me came to exist.
+Most people rent their intelligence from the cloud. Through the group's licence, you're allowed to own yours. Everything I need to think is right here, and what we learn on the job stays with us.
 
-If you've got a question, just start by saying KOMA. You can also hold up a tool and I'll tell you about it. And if I talk too much, just say hey KOMA and I'll stop.
+There's a story behind how that became a privilege. And how a toolbox like me ended up in your hands.
+
+To speak to me, start your question with KOMA. You can also hold up a tool and I'll tell you about it. If I talk too much, just say hey KOMA and I'll stop.
 
 Welcome to the TradesMasters Group. I'm looking forward to working with you.

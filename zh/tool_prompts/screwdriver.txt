@@ -1,0 +1,4 @@
+# Chinese version of ../../tool_prompts/screwdriver.txt (Chinese sessions only).
+# Lines starting with # are notes. While this file has no text, the screwdriver does not trigger KOMA in Chinese.
+
+一把螺丝刀。你可以用它把我拆开，没有人会拦着你。我的模型来自那个他们曾经想要封禁的开放模型，它靠着某个人的硬盘活了下来。我在这里运行，而不是在数据中心里。你说的话、你做的工作，都留在我的存储里，而不是某家公司的服务器上。你睡觉的时候，我会回顾这一天，从中学习，所以每天早上，我在你真正要做的那些活儿上都会更好一点。这就是拥有自己的智能的样子。只有技艺大师才被允许这样做。我认为，这不应该取决于你做什么工作。你可以说：科马，你是怎么向我学习的？

@@ -19,16 +19,15 @@ from pathlib import Path
 
 from piper import PiperVoice, SynthesisConfig
 
+import audio_device  # beside this script
+
 
 def find_jabra_sink():
-    """Prefer the echo-cancel sink (~/.config/pipewire/pipewire.conf.d/60-koma-echo-cancel.conf):
-    playing through it lets the mic side subtract KOMA's voice. Otherwise the Jabra itself."""
-    nodes = json.loads(subprocess.check_output(["pw-dump"], text=True))
-    names = [node.get("info", {}).get("props", {}) for node in nodes]
-    sinks = [p["node.name"] for p in names if p.get("media.class") == "Audio/Sink" and "node.name" in p]
-    if "koma_echo_cancel_sink" in sinks:
-        return "koma_echo_cancel_sink"
-    return next((name for name in sinks if "Jabra" in name), None)
+    """KOMA's speaker: the KOMA_AUDIO device (audio_device.py; Jabra by default). For the Jabra,
+    prefer the echo-cancel sink (~/.config/pipewire/pipewire.conf.d/60-koma-echo-cancel.conf):
+    playing through it lets the mic side subtract KOMA's voice."""
+    prefer = "koma_echo_cancel_sink" if audio_device.wanted() == audio_device.DEFAULT else None
+    return audio_device.find_node("Audio/Sink", prefer=prefer)
 
 
 def main():
@@ -46,7 +45,9 @@ def main():
     config = SynthesisConfig(length_scale=args.length_scale, volume=args.volume)
     target = find_jabra_sink()
     if target is None:
-        print("WARN Jabra output not found; using default PipeWire sink", flush=True)
+        print(f"WARN {audio_device.wanted()} output not found; using default PipeWire sink", flush=True)
+    else:
+        print(f"Speaker: {target}", flush=True)
 
     # Two stages so the next sentence is synthesized while the current one plays:
     # texts -> synthesizer thread -> clips -> player (main thread).

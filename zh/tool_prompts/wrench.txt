@@ -1,0 +1,4 @@
+# Chinese version of ../../tool_prompts/wrench.txt (Chinese sessions only).
+# Lines starting with # are notes. While this file has no text, the wrench does not trigger KOMA in Chinese.
+
+一把扳手。活动扳手能适应眼前的任何螺栓，你也一样。赫利俄斯花了很多年训练云端机器人来做你的工作，但每一个现场都和它们学过的东西不一样。被水淹的地下室，一根一九三零年代的水管，某个人在二零五零年胡乱凑合装上的接头。机器人会卡住，信号一断，它们就停了。这个差距有个名字，叫领域偏移。正是因为它，你的行当才依然存在，我也才被允许和你一起存在。问问我，为什么机器人修不好它。

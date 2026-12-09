@@ -41,6 +41,9 @@ CSI_PIPELINE = (
     "video/x-raw,format=BGR ! appsink drop=true max-buffers=1 sync=false"
 )
 MAX_TOKENS = {"tool": 90, "question": 170, "safety": 120}
+# Where a sentence ends: English . ! ? followed by a space, or Chinese 。！？ (no space follows those).
+SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|(?<=[。！？；])\s*")
+SENTENCE_END = re.compile(r"[.!?](?:\s|$)|[。！？；]\s*")
 
 
 def log(msg):
@@ -61,8 +64,13 @@ def pick_file(explicit, folder, patterns, fallback):
 class Speaker:
     """Talks to tts_worker.py running in the Piper venv."""
 
-    def __init__(self, voice, length_scale=1.0, pitch=0.0, volume=1.0, on_change=lambda speaking: None):
+    def __init__(self, voice, length_scale=1.0, pitch=0.0, volume=1.0, on_change=lambda speaking: None,
+                 replacements=None):
         self.on_change = on_change
+        # {word: what to say instead}, matched case-insensitively; the Chinese voice spells
+        # Latin names badly, so it says 科马 for KOMA.
+        self.replacements = [(re.compile(re.escape(word), re.I), said)
+                             for word, said in (replacements or {}).items()]
         self.proc = subprocess.Popen(
             [str(TTS_PYTHON), str(ROOT / "tts_worker.py"), "--voice", str(voice),
              "--length-scale", str(length_scale), "--pitch", str(pitch), "--volume", str(volume)],
@@ -97,13 +105,16 @@ class Speaker:
 
     def say(self, text):
         text = re.sub(r"[*_`#]", "", text).strip()
+        for word, said in self.replacements:
+            text = word.sub(said, text)
         if text:
             self.idle.clear()
             self.on_change(True)
             # One sentence at a time, so the first plays while Piper makes the next;
             # a long scripted line (welcome, tool) would otherwise wait for all of it.
-            for sentence in re.split(r"(?<=[.!?])\s+", text):
-                self._send({"text": sentence})
+            for sentence in SENTENCE_SPLIT.split(text):
+                if sentence.strip():
+                    self._send({"text": sentence})
 
     def flush(self):
         self._send({"cmd": "flush"})
@@ -150,7 +161,7 @@ def stream_vlm(url, messages, max_tokens, cancel, on_delta=None, **extra):
             if on_delta:
                 on_delta(delta)
             buffer += delta
-            while (m := re.search(r"[.!?](\s|$)", buffer)) and m.end() < len(buffer):
+            while (m := SENTENCE_END.search(buffer)) and m.end() < len(buffer):
                 yield buffer[:m.end()].strip()
                 buffer = buffer[m.end():]
     if buffer.strip():

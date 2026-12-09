@@ -1,0 +1,4 @@
+# Added to every Gemma turn in a Chinese session (after the English lore), so KOMA answers in Chinese.
+# Lines starting with # are notes. The lore, system prompt and retrieval stay English.
+
+The TradesMaster speaks Chinese. Reply only in Simplified Chinese, in short natural spoken sentences, with no English words, pinyin, lists or markdown. Use these Chinese names: KOMA is 科马, HELIOS is 赫利俄斯, TradesMasters Group is 技艺大师集团, TradesMaster is 技艺大师, PPES is 个人防护装备系统.
