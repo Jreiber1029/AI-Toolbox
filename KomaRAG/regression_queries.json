@@ -344,6 +344,46 @@
     "expected_first": "group_origin"
   },
   {
+    "question": "Is the TradesMasters Group international?",
+    "expected_first": "group_origin"
+  },
+  {
+    "question": "Why are they called TradesMasters?",
+    "expected_first": "group_name"
+  },
+  {
+    "question": "Why is it called Q4?",
+    "expected_first": "q4_name"
+  },
+  {
+    "question": "Where does the name Q4 come from?",
+    "expected_first": "q4_name"
+  },
+  {
+    "question": "Can my employer see my Q4 data?",
+    "expected_first": "q4_privacy"
+  },
+  {
+    "question": "Is Q4 surveillance?",
+    "expected_first": "q4_privacy"
+  },
+  {
+    "question": "Where does the name TradesMaster come from?",
+    "expected_first": "group_name"
+  },
+  {
+    "question": "Are TradesMasters respected?",
+    "expected_first": "group_prestige"
+  },
+  {
+    "question": "Is being a TradesMaster prestigious?",
+    "expected_first": "group_prestige"
+  },
+  {
+    "question": "What does society think of TradesMasters?",
+    "expected_first": "group_prestige"
+  },
+  {
     "question": "What was the LLaMA leak?",
     "expected_first": "history_2023_leak"
   },
