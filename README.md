@@ -4,7 +4,7 @@
 
 KOMA is a handmade, talking toolbox that runs artificial intelligence locally on a single NVIDIA Jetson Orin Nano Super. It uses computer vision, speech recognition, a local knowledge base and a custom voice to create an interactive exhibition experience without relying on a cloud service.
 
-I developed KOMA as part of my master's research at London College of Fashion, University of the Arts London, exploring the possibilities and limits of worker autonomy and privacy through local AI and speculative storytelling.
+I developed KOMA as part of my master's research where I explorED the possibilities and limits of worker autonomy and privacy through local AI and speculative storytelling.
 
 ![KOMA, a handmade brown textile and leather toolbox with an integrated camera and electronics enclosure](https://jreiber1029.github.io/images/koma-side-studio.webp)
 
