@@ -1,53 +1,66 @@
 # KOMA — Kit for Offline Maintenance Assistance
 
-**Edge AI for Interactive Design**
+**Edge AI for Industrial Safety and Maintenance**
 
-KOMA is a handmade, talking toolbox that runs artificial intelligence locally on a single NVIDIA Jetson Orin Nano Super. It uses computer vision, speech recognition, a local knowledge base and a custom voice to create an interactive exhibition experience without relying on a cloud service.
+KOMA is a portable, offline multimodal AI research platform built on an NVIDIA Jetson Orin Nano Super. It investigates how vision-language models (VLMs) and retrieval-augmented generation (RAG) can help workers identify potential hazards and access context-specific workplace safety guidance without relying on cloud infrastructure.
 
-I developed KOMA as part of my master's research where I explorED the possibilities and limits of worker autonomy and privacy through local AI and speculative storytelling.
+The project combines computer vision, local knowledge retrieval, speech recognition, speech synthesis and embedded hardware. It began with practical workplace safety and maintenance experiments and was later adapted into a conversational installation for my master's research into worker autonomy and privacy.
 
 ![KOMA, a handmade brown textile and leather toolbox with an integrated camera and electronics enclosure](https://jreiber1029.github.io/images/koma-side-studio.webp)
 
 **Jason Reiber** · [Portfolio](https://jreiber1029.github.io/) · [LinkedIn](https://www.linkedin.com/in/jason-reiber-997223199/)
 
-## Try KOMA at Maker Faire Shenzhen 2026
+## Motivation
 
-**Booth D06 · 12–13 December 2026**
+My experience working in marine maintenance motivated me to explore how AI could support workers in physically demanding environments. Safety information can be difficult to access at the point of work, particularly when connectivity is limited. Sending workplace images and conversations to a remote service also introduces privacy concerns.
 
-The installation invites visitors to explore a fictional future in which most people rent their intelligence from cloud providers and ownership of capable local AI has become a privilege. KOMA is the toolbox of a newly qualified TradesMaster. Visitors can question it about that world, its equipment and the technology that makes the physical prototype possible.
+KOMA explores whether a portable device can interpret a scene, retrieve relevant technical or safety documentation, and communicate useful information locally. Potential applications include contextual PPE guidance, workplace hazard awareness and hands-free access to equipment manuals. These are research objectives rather than validated industrial capabilities.
 
-For Maker Faire, I have also prepared an English and Chinese local directory of exhibits, booth locations, talks and speakers, so KOMA can act as a conversational guide to the event.
+## Workplace safety: vision-language models and RAG
 
-1. Choose an ID card for your preferred language and show its QR code to KOMA's camera.
-2. Start a question with “KOMA”.
-3. Hold up a tool with your face visible to the camera, or show the wearable device and ask what it is.
-4. Ask about local AI ownership, the role of a TradesMaster, or exhibits that match your interests.
+The original [safety prototype](safety-rag/) combines a camera-based VLM with a local vector database of UK workplace safety guidance. Instead of relying on the model's training knowledge alone, the system retrieves relevant passages from source documents before generating a recommendation.
 
-| Example questions | 示例问题 |
+~~~mermaid
+flowchart TD
+    A["Camera frame"] --> B["Pass 1: visual triage"]
+    B --> C{"Potential hazard identified?"}
+    C -->|Yes| D["Retrieve relevant passages"]
+    E["Local safety document index"] --> D
+    D --> F["Pass 2: contextual recommendation"]
+    C -->|No| G["Report no observable hazard"]
+    F --> H["Text recommendation"]
+~~~
+
+The first inference pass produces a structured assessment of visible work activities, tools, materials, people and potential hazards. When retrieval is triggered, the assessment becomes a search query. The second inference pass receives the observation and retrieved source passages, and is prompted to generate a concise recommendation based on that evidence.
+
+| Component | Implementation |
 | --- | --- |
-| KOMA, why has owning your own AI become a luxury? | KOMA，为什么拥有自己的人工智能成了一种奢侈？ |
-| KOMA, what does a TradesMaster do? | KOMA，TradesMaster 的工作是什么？ |
-| KOMA, what is this? | KOMA，这是什么？ |
-| KOMA, I'm interested in robotics. Which booths should I visit? | KOMA，我对机器人感兴趣，应该参观哪些展位？ |
-| KOMA, what talks are on today? | KOMA，今天有哪些演讲？ |
+| Visual triage and recommendation | SmolVLM2 2.2B, Q4_K_M GGUF |
+| Camera acquisition | OpenCV and GStreamer with IMX219 CSI camera |
+| Document ingestion | LlamaIndex; 400-token chunks with 50-token overlap |
+| Local embeddings | FastEmbed, BAAI/bge-small-en-v1.5 |
+| Vector storage | Qdrant, stored locally |
+| Retrieval service | Local HTTP endpoint returning source passages and metadata |
 
-The event-specific bilingual directory and language integration are part of the exhibition work. The public code in this repository contains the English voice pipeline and the earlier fictional-world knowledge pack. The full event configuration and Mandarin pipeline are not yet included here.
+### Safety research code
 
-## From workplace safety to interactive design
+- [smolvlm_camera.py](safety-rag/scripts/smolvlm_camera.py) — two-pass visual assessment and conditional retrieval.
+- [ingest.py](safety-rag/scripts/ingest.py) — document ingestion and vector index creation.
+- [rag_server.py](safety-rag/scripts/rag_server.py) — local retrieval service.
+- [retrieve.py](safety-rag/scripts/retrieve.py) — standalone retrieval testing.
+- [Safety documents](safety-rag/documents/) — source material for the prototype.
 
-My starting point was practical: could a small vision-language model assist maintenance workers on portable hardware? I experimented with object detection, local retrieval of workplace safety guidance and wearable exposure monitoring.
+This earlier prototype produces text recommendations. The later conversational toolbox provides a separate, more developed voice and vision runtime. Integrating the safety retrieval pipeline into that runtime and validating its performance in real workplaces remain areas for further development.
 
-The experience of building these systems raised a broader question. When AI is embedded in the tools people carry, who controls the intelligence, the data it receives and the decisions it makes?
+## Wearable exposure monitoring
 
-KOMA uses a functioning physical prototype to explore that question. It combines traditional textile and leather construction with embedded computing, making local AI something a visitor can see, hold and talk to.
-
-The companion wearable grew out of the [Personal Protection and Exposure System (PPES)](https://www.hackster.io/JSONR/ppes-personal-protection-and-exposure-system-43fd14), an Arduino-based research prototype for environmental sensing and PPE classification.
+The toolbox was developed alongside the [Personal Protection and Exposure System (PPES)](https://www.hackster.io/JSONR/ppes-personal-protection-and-exposure-system-43fd14), an Arduino-based prototype for environmental sensing and PPE classification. It investigates how physical exposure measurements could complement visual workplace assessment.
 
 ![The current wearable prototype with tan leather construction and a chest harness](https://jreiber1029.github.io/images/ppes-current.webp)
 
-## How it works
+## On-device multimodal runtime
 
-The real toolbox runs the models for vision, speech and conversation on the device. The exhibition's fictional capabilities are explored through its character and knowledge base.
+The later toolbox implementation runs vision, speech and conversational inference locally. It demonstrates the on-device runtime that was developed after the original safety experiments; its public knowledge pack is configured for the exhibition rather than live safety advice.
 
 | Function | Implementation |
 | --- | --- |
@@ -92,19 +105,21 @@ See the [full pipeline and local dependencies](KOMA_Full_Pipeline/README.md) for
 
 The toolbox's physical construction integrates the camera into its front panel, with the compute hardware, cooling and audio housed in the base. [More photographs of the build](https://jreiber1029.github.io/#koma) are available on my portfolio.
 
-## Knowledge, privacy and limitations
-
-The checked-in [KomaRAG](KomaRAG/) pack uses separate collections for fictional world knowledge, actual prototype facts and technical definitions. The fictional UK setting in the current public pack is 2070. Its future laws, companies and work arrangements are speculative.
-
-The Maker Faire directory prepared for the installation contains 148 exhibitor profiles, 157 map records, 64 schedule records and 75 speaker records. It is a separate factual collection from the fictional world. The source catalogue and event-specific corpus are not distributed in this repository.
+## Privacy and limitations
 
 KOMA is designed to work without internet access once its models and knowledge bases are installed. The documented voice pipeline processes camera frames and audio locally and keeps a short window of conversation context. The application also produces terminal and server logs; anyone deploying a modified version should review their own logging, camera streaming and retention settings.
 
-The real wearable is not supplying live exposure data to KOMA in the documented build. Earlier workplace-safety experiments are retained in [safety-rag/](safety-rag/), including a two-pass vision and retrieval prototype using UK workplace safety sources. Retrieval can help ground a model's answer, but does not guarantee accuracy. KOMA cannot certify workplace safety.
+The wearable is not supplying live exposure measurements to KOMA in the documented build. Retrieval can help ground a model's answer but does not guarantee accuracy; visual models can miss hazards, and source documents can be incomplete or outdated. KOMA is a research prototype, not a certified safety system or a substitute for professional risk assessment.
 
 ## Running the public prototype
 
-This repository is a research codebase rather than a packaged application. A Jetson with the matching JetPack, TensorRT, model engines, Python environments and audio dependencies is required for the full hardware pipeline. Some launch scripts refer to machine-specific paths.
+### Original safety pipeline
+
+The [safety-rag/](safety-rag/) directory contains the original safety experiments. Install the dependencies listed in its requirements file, configure the machine-specific project paths, ingest the source documents and start the local retrieval server. The camera script also requires a compatible SmolVLM server on port 8080 and an IMX219 camera with the documented GStreamer pipeline. Inspect the linked scripts for configuration details.
+
+### Conversational toolbox
+
+The commands below run the later conversational exhibition prototype, not the original safety pipeline. This repository is a research codebase rather than a packaged application. A Jetson with the matching JetPack, TensorRT, model engines, Python environments and audio dependencies is required for the full hardware pipeline. Some launch scripts refer to machine-specific paths.
 
 ### Gemma INT8 on Jetson
 
@@ -157,14 +172,41 @@ Model weights, TensorRT engines, the custom Piper ONNX voice, virtual environmen
 | [KomaRAG/](KomaRAG/) | Active public fictional-world corpus, prototype facts and glossary |
 | [tool_prompts/](tool_prompts/), [welcome.txt](welcome.txt) | Scripted interactions and introduction |
 | [KOMA_Full_Pipeline/](KOMA_Full_Pipeline/) | Runtime architecture and setup dependencies |
-| [safety-rag/](safety-rag/) | Earlier workplace-safety retrieval experiments |
+| [safety-rag/](safety-rag/) | Original workplace-safety VLM and vector retrieval prototype |
 | [bench_models.py](bench_models.py), [compare_models.py](compare_models.py), [tests/](tests/) | Benchmarking and model comparison |
 | [QWEN_PIPER.md](QWEN_PIPER.md), [REFERENCES.md](REFERENCES.md) | Alternative pipeline and research references |
 
+## Exhibition: Maker Faire Shenzhen 2026
+
+**Exhibited at Booth D06 · 12–13 December 2026**
+
+The installation invited visitors to explore a fictional future in which most people rent their intelligence from cloud providers and ownership of capable local AI has become a privilege. KOMA is the toolbox of a newly qualified TradesMaster. Visitors could question it about that world, its equipment and the technology that makes the physical prototype possible.
+
+For Maker Faire, I also prepared an English and Chinese local directory of exhibits, booth locations, talks and speakers, so KOMA could act as a conversational guide to the event.
+
+1. Choose an ID card for your preferred language and show its QR code to KOMA's camera.
+2. Start a question with “KOMA”.
+3. Hold up a tool with your face visible to the camera, or show the wearable device and ask what it is.
+4. Ask about local AI ownership, the role of a TradesMaster, or exhibits that match your interests.
+
+| Example questions | 示例问题 |
+| --- | --- |
+| KOMA, why has owning your own AI become a luxury? | KOMA，为什么拥有自己的人工智能成了一种奢侈？ |
+| KOMA, what does a TradesMaster do? | KOMA，TradesMaster 的工作是什么？ |
+| KOMA, what is this? | KOMA，这是什么？ |
+| KOMA, I'm interested in robotics. Which booths should I visit? | KOMA，我对机器人感兴趣，应该参观哪些展位？ |
+| KOMA, what talks are on today? | KOMA，今天有哪些演讲？ |
+
+The event-specific bilingual directory and language integration are part of the exhibition work. The public code in this repository contains the English voice pipeline and the earlier fictional-world knowledge pack. The full event configuration and Mandarin pipeline are not yet included here.
+
+The checked-in [KomaRAG](KomaRAG/) pack uses separate collections for fictional world knowledge, actual prototype facts and technical definitions. The fictional UK setting in the current public pack is 2070. Its future laws, companies and work arrangements are speculative.
+
+The Maker Faire directory prepared for the installation contains 148 exhibitor profiles, 157 map records, 64 schedule records and 75 speaker records. It is a separate factual collection from the fictional world. The source catalogue and event-specific corpus are not distributed in this repository.
+
 ## About
 
-I design and build custom edge-AI installations, prototypes and interactive exhibits. I'm interested in how local computation can give artists, designers and the people using their creations more control over intelligent systems.
+I design and build edge AI systems that combine embedded computing, machine learning and physical prototyping. My interests include industrial maintenance, occupational safety, local multimodal AI and privacy-preserving intelligent systems.
 
-If you're interested in collaborating or bringing local AI to an exhibition, feel free to [get in touch on LinkedIn](https://www.linkedin.com/in/jason-reiber-997223199/).
+For collaboration or technical enquiries, [get in touch on LinkedIn](https://www.linkedin.com/in/jason-reiber-997223199/).
 
 [Jason Reiber — portfolio and selected projects](https://jreiber1029.github.io/)
