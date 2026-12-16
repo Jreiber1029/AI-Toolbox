@@ -16,41 +16,48 @@ My experience working in marine maintenance motivated me to explore how AI could
 
 KOMA explores whether a portable device can interpret a scene, retrieve relevant technical or safety documentation, and communicate useful information locally. Potential applications include contextual PPE guidance, workplace hazard awareness and hands-free access to equipment manuals. These are research objectives rather than validated industrial capabilities.
 
-## Workplace safety: vision-language models and RAG
+## Workplace safety: TensorRT vision-language models and RAG
 
-The original [safety prototype](safety-rag/) combines a camera-based VLM with a local vector database of UK workplace safety guidance. Instead of relying on the model's training knowledge alone, the system retrieves relevant passages from source documents before generating a recommendation.
+KOMA's industrial architecture builds on the original [workplace safety RAG prototype](safety-rag/) and the later TensorRT-accelerated multimodal runtime. The design combines Gemma 4 E2B INT8 for visual reasoning with a custom YOLO26 detector for additional object-level context, and retrieves relevant workplace safety guidance from a local vector database.
 
 ~~~mermaid
 flowchart TD
-    A["Camera frame"] --> B["Pass 1: visual triage"]
-    B --> C{"Potential hazard identified?"}
-    C -->|Yes| D["Retrieve relevant passages"]
-    E["Local safety document index"] --> D
-    D --> F["Pass 2: contextual recommendation"]
-    C -->|No| G["Report no observable hazard"]
-    F --> H["Text recommendation"]
+    A["Camera frame"] --> B["YOLO26 TensorRT"]
+    A --> C["Gemma 4 E2B INT8"]
+    B -->|"Detected objects and tools"| C
+    C --> D["Structured scene assessment"]
+    D --> E["Retrieve relevant safety passages"]
+    F["Local safety document index"] --> E
+    D --> G["Gemma: contextual recommendation"]
+    E --> G
+    G --> H["Text or Piper voice response"]
 ~~~
 
-The first inference pass produces a structured assessment of visible work activities, tools, materials, people and potential hazards. When retrieval is triggered, the assessment becomes a search query. The second inference pass receives the observation and retrieved source passages, and is prompted to generate a concise recommendation based on that evidence.
+YOLO provides supplementary context about recognised objects and tools, while Gemma interprets the wider scene and relationships between objects. The scene assessment informs retrieval of relevant safety documentation. Gemma then receives the assessment and retrieved source passages to generate a contextual recommendation. This approach combines specialised object detection with multimodal reasoning and domain-specific knowledge rather than relying on any one model alone.
 
 | Component | Implementation |
 | --- | --- |
-| Visual triage and recommendation | SmolVLM2 2.2B, Q4_K_M GGUF |
-| Camera acquisition | OpenCV and GStreamer with IMX219 CSI camera |
+| Visual reasoning and recommendation | Gemma 4 E2B INT8, TensorRT Edge-LLM |
+| Additional visual context | Custom YOLO26 object detector, TensorRT |
+| Camera acquisition | USB UVC or IMX219 CSI camera |
 | Document ingestion | LlamaIndex; 400-token chunks with 50-token overlap |
 | Local embeddings | FastEmbed, BAAI/bge-small-en-v1.5 |
 | Vector storage | Qdrant, stored locally |
 | Retrieval service | Local HTTP endpoint returning source passages and metadata |
+| Voice interaction | Faster-whisper speech recognition and Piper speech synthesis |
 
-### Safety research code
+### Implementation and research status
 
-- [smolvlm_camera.py](safety-rag/scripts/smolvlm_camera.py) — two-pass visual assessment and conditional retrieval.
-- [ingest.py](safety-rag/scripts/ingest.py) — document ingestion and vector index creation.
-- [rag_server.py](safety-rag/scripts/rag_server.py) — local retrieval service.
+The Gemma INT8 and YOLO26 TensorRT runtime is implemented in the toolbox, while the original two-pass safety retrieval experiment is available separately. The architecture above describes how these components can be combined for industrial safety assistance; the integrated safety configuration has not yet been validated in real workplaces. The current public conversational configuration uses the exhibition knowledge pack.
+
+- [koma_voice.py](koma_voice.py) — multimodal orchestration and voice interaction.
+- [yolo_trt.py](yolo_trt.py) — TensorRT object detection.
+- [Full pipeline](KOMA_Full_Pipeline/) — Gemma runtime architecture and dependencies.
+- [ingest.py](safety-rag/scripts/ingest.py) — safety document ingestion and vector index creation.
+- [rag_server.py](safety-rag/scripts/rag_server.py) — local safety retrieval service.
 - [retrieve.py](safety-rag/scripts/retrieve.py) — standalone retrieval testing.
 - [Safety documents](safety-rag/documents/) — source material for the prototype.
-
-This earlier prototype produces text recommendations. The later conversational toolbox provides a separate, more developed voice and vision runtime. Integrating the safety retrieval pipeline into that runtime and validating its performance in real workplaces remain areas for further development.
+- [smolvlm_camera.py](safety-rag/scripts/smolvlm_camera.py) — earlier SmolVLM-based proof of concept for conditional retrieval.
 
 ## Wearable exposure monitoring
 
