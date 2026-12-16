@@ -98,6 +98,23 @@ The detector pauses while KOMA is answering or speaking to reduce GPU contention
 
 See the [full pipeline and local dependencies](KOMA_Full_Pipeline/README.md) for a file-by-file explanation.
 
+## Memory footprint — Jetson Orin Nano 8 GB
+
+The complete conversational pipeline was tested with all components loaded on a single Jetson Orin Nano Super with 8 GB of unified CPU/GPU memory.
+
+| Component | Before test | Peak during test |
+| --- | ---: | ---: |
+| Gemma 4 E2B INT8 (TensorRT Edge-LLM) | 4.30 GB | 4.40 GB |
+| YOLO26 TensorRT, camera, RAG and image database (`koma_voice`) | 0.66 GB | 0.70 GB |
+| Speech-to-text and wake word (`wake_listener`) | 0.55 GB | 0.57 GB |
+| Piper text-to-speech (`tts_worker`) | 0.18 GB | 0.19 GB |
+| **Total pipeline memory** | **≈ 5.7 GB** | **≈ 5.8 GB** |
+| Minimum available system memory | 0.92 GB | 0.79 GB |
+
+Gemma's memory usage increased by approximately 100 MB during inference, with the peak observed on a 1920-pixel image input. The camera, object detection and retrieval process used approximately 40 MB of additional memory during a visual question; its baseline includes an image database of approximately 160 MB.
+
+The measured system memory also includes the operating system, background services and the test script. Individual process peaks may occur at different times. The minimum observed free memory was 0.79 GB, with slightly more headroom expected when the test script is not running.
+
 ## Hardware and construction
 
 | Component | Role |
