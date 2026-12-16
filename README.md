@@ -48,7 +48,7 @@ YOLO provides supplementary context about recognised objects and tools, while Ge
 
 ### Implementation and research status
 
-The Gemma INT8 and YOLO26 TensorRT runtime is implemented in the toolbox, while the original two-pass safety retrieval experiment is available separately. The architecture above describes how these components can be combined for industrial safety assistance; the integrated safety configuration has not yet been validated in real workplaces. The current public conversational configuration uses the exhibition knowledge pack.
+The Gemma INT8 and YOLO26 TensorRT runtime is implemented in the toolbox, while the original two-pass safety retrieval experiment is available separately. The architecture above describes how these components can be combined for industrial safety assistance; the integrated safety configuration has not yet been validated in real workplaces. The current public conversational configuration uses an earlier demonstration knowledge pack.
 
 - [koma_voice.py](koma_voice.py) — multimodal orchestration and voice interaction.
 - [yolo_trt.py](yolo_trt.py) — TensorRT object detection.
@@ -67,14 +67,14 @@ The toolbox was developed alongside the [Personal Protection and Exposure System
 
 ## On-device multimodal runtime
 
-The later toolbox implementation runs vision, speech and conversational inference locally. It demonstrates the on-device runtime that was developed after the original safety experiments; its public knowledge pack is configured for the exhibition rather than live safety advice.
+The later toolbox implementation runs vision, speech and conversational inference locally. It demonstrates the on-device runtime that was developed after the original safety experiments; its public demonstration knowledge pack is separate from the workplace safety corpus.
 
 | Function | Implementation |
 | --- | --- |
 | Object detection | Custom YOLO26 model on TensorRT; detects tools and visitor anchors |
 | Visual questions | Gemma 4 E2B vision-language model; a camera frame is attached when needed |
 | Language processing | Local Gemma 4 E2B INT8 TensorRT Edge-LLM server; earlier llama.cpp/GGUF model experiments also included |
-| Knowledge retrieval | Python BM25 over local JSONL records; no embedding service is needed for the story pack |
+| Knowledge retrieval | Python BM25 over local JSONL records; no embedding service is needed for the demonstration pack |
 | Speech recognition | Vosk wake word, Silero voice activity detection and faster-whisper transcription |
 | Speech synthesis | Custom Piper voice, with sentence-by-sentence playback |
 | Session control | QR-code entry, recent conversation context and scripted tool responses |
@@ -158,7 +158,7 @@ The first command runs text-only interaction. The second starts the documented Q
 
 ### Explore retrieval without a Jetson
 
-The story retriever uses Python's standard library, so its retrieval can be inspected independently of the model and hardware.
+The demonstration retriever uses Python's standard library, so its retrieval can be inspected independently of the model and hardware.
 
 ~~~bash
 python KomaRAG/koma_demo.py --question "Why do you run locally?" --retrieve-only
@@ -176,7 +176,7 @@ Model weights, TensorRT engines, the custom Piper ONNX voice, virtual environmen
 | [koma.py](koma.py), [brain.py](brain.py) | Model client, frame encoding, audio helpers and request classification |
 | [yolo_trt.py](yolo_trt.py), [yolo_view.py](yolo_view.py) | TensorRT object detection and camera debugging |
 | [wake_listener.py](wake_listener.py), [tts_worker.py](tts_worker.py) | Offline speech input and output |
-| [KomaRAG/](KomaRAG/) | Active public fictional-world corpus, prototype facts and glossary |
+| [KomaRAG/](KomaRAG/) | Public demonstration corpus, prototype facts and glossary |
 | [tool_prompts/](tool_prompts/), [welcome.txt](welcome.txt) | Scripted interactions and introduction |
 | [KOMA_Full_Pipeline/](KOMA_Full_Pipeline/) | Runtime architecture and setup dependencies |
 | [safety-rag/](safety-rag/) | Original workplace-safety VLM and vector retrieval prototype |
@@ -187,28 +187,29 @@ Model weights, TensorRT engines, the custom Piper ONNX voice, virtual environmen
 
 **Exhibited at Booth D06 · 12–13 December 2026**
 
-The installation invited visitors to explore a fictional future in which most people rent their intelligence from cloud providers and ownership of capable local AI has become a privilege. KOMA is the toolbox of a newly qualified TradesMaster. Visitors could question it about that world, its equipment and the technology that makes the physical prototype possible.
+For Maker Faire Shenzhen, I adapted KOMA into an offline, bilingual conversational guide. I processed the exhibition catalogue into a local RAG knowledge base, allowing visitors to ask questions about exhibitors, discover projects matching their interests, locate booths and find scheduled talks without requiring an internet connection.
 
-For Maker Faire, I also prepared an English and Chinese local directory of exhibits, booth locations, talks and speakers, so KOMA could act as a conversational guide to the event.
+The event knowledge base contained:
 
-1. Choose an ID card for your preferred language and show its QR code to KOMA's camera.
-2. Start a question with “KOMA”.
-3. Hold up a tool with your face visible to the camera, or show the wearable device and ask what it is.
-4. Ask about local AI ownership, the role of a TradesMaster, or exhibits that match your interests.
+| Record type | Count |
+| --- | ---: |
+| Exhibitor profiles | 148 |
+| Map and booth records | 157 |
+| Schedule records | 64 |
+| Speaker records | 75 |
+
+Visitors could select English or Mandarin Chinese by scanning a QR-code ID card, then interact with KOMA using spoken questions and receive responses in their selected language.
 
 | Example questions | 示例问题 |
 | --- | --- |
-| KOMA, why has owning your own AI become a luxury? | KOMA，为什么拥有自己的人工智能成了一种奢侈？ |
-| KOMA, what does a TradesMaster do? | KOMA，TradesMaster 的工作是什么？ |
-| KOMA, what is this? | KOMA，这是什么？ |
 | KOMA, I'm interested in robotics. Which booths should I visit? | KOMA，我对机器人感兴趣，应该参观哪些展位？ |
 | KOMA, what talks are on today? | KOMA，今天有哪些演讲？ |
+| KOMA, where can I find this exhibitor? | KOMA，这个参展商的展位在哪里？ |
+| KOMA, what is this tool? | KOMA，这是什么工具？ |
 
-The event-specific bilingual directory and language integration are part of the exhibition work. The public code in this repository contains the English voice pipeline and the earlier fictional-world knowledge pack. The full event configuration and Mandarin pipeline are not yet included here.
+This application demonstrated how the same local AI platform can be adapted to a different domain by changing its knowledge base, while supporting bilingual interaction on portable hardware.
 
-The checked-in [KomaRAG](KomaRAG/) pack uses separate collections for fictional world knowledge, actual prototype facts and technical definitions. The fictional UK setting in the current public pack is 2070. Its future laws, companies and work arrangements are speculative.
-
-The Maker Faire directory prepared for the installation contains 148 exhibitor profiles, 157 map records, 64 schedule records and 75 speaker records. It is a separate factual collection from the fictional world. The source catalogue and event-specific corpus are not distributed in this repository.
+The public repository contains the English voice pipeline and an earlier demonstration knowledge pack. The event-specific catalogue, bilingual directory and Mandarin voice pipeline are not currently included.
 
 ## About
 
